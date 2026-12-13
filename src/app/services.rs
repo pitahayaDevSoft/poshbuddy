@@ -54,6 +54,9 @@ impl App {
 
             if let Ok(content) = fs::read_to_string(profile) {
                 for line in content.lines() {
+                    if line.trim_start().starts_with('#') {
+                        continue;
+                    }
                     if (line.contains("oh-my-posh init") || line.contains("ohmyposh init"))
                         && line.contains("--config")
                     {
@@ -84,17 +87,30 @@ impl App {
         None
     }
 
-    /// Verifies if 'oh-my-posh' binary is present in the system PATH.
-    /// If not found, searches in popular fallback installation directories.
-    /// If found in a fallback directory, dynamically prepends that directory to the process's PATH.
-    pub fn check_omp_installed(&self) -> bool {
-        let binary_names = if cfg!(windows) {
-            vec!["oh-my-posh.exe", "ohmyposh.exe"]
+    fn is_executable_file(path: &std::path::Path) -> bool {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::metadata(path)
+                .map(|m| m.permissions().mode() & 0o111 != 0)
+                .unwrap_or(false)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = path;
+            true
+        }
+    }
+
+    /// Detects the installed Oh My Posh binary name and optional fallback directory.
+    pub fn detect_omp_binary() -> Option<(String, Option<PathBuf>)> {
+        let binary_names: &[&str] = if cfg!(windows) {
+            &["oh-my-posh.exe", "ohmyposh.exe"]
         } else {
-            vec!["oh-my-posh", "ohmyposh"]
+            &["oh-my-posh", "ohmyposh"]
         };
 
-        for &binary_name in &binary_names {
+        for &binary_name in binary_names {
             // 1. Try to spawn 'binary_name --version' directly
             if std::process::Command::new(binary_name)
                 .arg("--version")
@@ -104,8 +120,7 @@ impl App {
                 .map(|s| s.success())
                 .unwrap_or(false)
             {
-                let _ = crate::app::OMP_BINARY_NAME.set(binary_name.to_string());
-                return true;
+                return Some((binary_name.to_string(), None));
             }
         }
 
@@ -157,29 +172,40 @@ impl App {
         }
 
         for dir in fallbacks {
-            for &binary_name in &binary_names {
+            for &binary_name in binary_names {
                 let bin_path = dir.join(binary_name);
-                if bin_path.is_file() {
-                    // Found it! Prepend to the PATH variable for this process and future child processes
-                    if let Some(paths) = std::env::var_os("PATH") {
-                        let mut current_paths: Vec<PathBuf> =
-                            std::env::split_paths(&paths).collect();
-                        if !current_paths.contains(&dir) {
-                            current_paths.insert(0, dir);
-                            if let Ok(new_path) = std::env::join_paths(current_paths) {
-                                unsafe {
-                                    std::env::set_var("PATH", new_path);
-                                }
-                            }
-                        }
-                    }
-                    let _ = crate::app::OMP_BINARY_NAME.set(binary_name.to_string());
-                    return true;
+                if bin_path.is_file() && Self::is_executable_file(&bin_path) {
+                    return Some((binary_name.to_string(), Some(dir)));
                 }
             }
         }
 
-        false
+        None
+    }
+
+    /// Verifies if 'oh-my-posh' binary is present in the system PATH or fallback directories.
+    /// If found in a fallback directory, dynamically prepends that directory to the process's PATH.
+    pub fn check_omp_installed(&self) -> bool {
+        let Some((binary_name, fallback_dir)) = Self::detect_omp_binary() else {
+            return false;
+        };
+
+        if let Some(dir) = fallback_dir
+            && let Some(paths) = std::env::var_os("PATH")
+        {
+            let mut current_paths: Vec<PathBuf> = std::env::split_paths(&paths).collect();
+            if !current_paths.contains(&dir) {
+                current_paths.insert(0, dir);
+                if let Ok(new_path) = std::env::join_paths(current_paths) {
+                    unsafe {
+                        std::env::set_var("PATH", new_path);
+                    }
+                }
+            }
+        }
+
+        let _ = crate::app::OMP_BINARY_NAME.set(binary_name);
+        true
     }
 
     #[cfg(target_os = "linux")]
@@ -449,8 +475,14 @@ impl App {
         } else {
             // Linux / macOS
             // 1. Try using fc-list (fontconfig)
-            if let Ok(out) = std::process::Command::new("fc-list").output() {
+            let mut fc_list_checked = false;
+            if let Ok(out) = std::process::Command::new("fc-list").output()
+                && out.status.success()
+            {
                 let stdout = String::from_utf8_lossy(&out.stdout);
+                if !stdout.trim().is_empty() {
+                    fc_list_checked = true;
+                }
                 if contains_ignore_ascii_case(&stdout, "nerd")
                     || contains_ignore_ascii_case(&stdout, "nf")
                 {
@@ -484,8 +516,8 @@ impl App {
                 }
             }
 
-            // Default fallback
-            true
+            // If fontconfig definitively answered and found no Nerd Font, report false
+            !fc_list_checked
         }
     }
 
@@ -900,8 +932,15 @@ impl App {
         let mut json: serde_json::Value = serde_json::from_str(&content)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
 
-        let mut already_exists = false;
-        if let Some(blocks) = json.get("blocks").and_then(|v| v.as_array()) {
+        let mut already_exists =
+            json.get("segments")
+                .and_then(|v| v.as_array())
+                .is_some_and(|segs| {
+                    segs.iter()
+                        .any(|s| s.get("type").and_then(|v| v.as_str()) == Some(segment_type))
+                });
+
+        if !already_exists && let Some(blocks) = json.get("blocks").and_then(|v| v.as_array()) {
             for block in blocks {
                 let contains = block
                     .get("segments")
@@ -919,13 +958,13 @@ impl App {
 
         if !already_exists {
             let new_segment = Self::get_default_segment_json(segment_type);
-            if json.get("blocks").is_none() {
+            if !json.get("blocks").is_some_and(|v| v.is_array()) {
                 json["blocks"] = serde_json::json!([]);
             }
             let blocks = json
                 .get_mut("blocks")
                 .and_then(|v| v.as_array_mut())
-                .unwrap();
+                .ok_or_else(|| io::Error::other("Invalid 'blocks' array in config"))?;
             if blocks.is_empty() {
                 blocks.push(serde_json::json!({
                     "type": "prompt",
@@ -1383,6 +1422,23 @@ impl App {
         self.active_preview_task = Some(handle);
     }
 
+    /// Asynchronously renders a live preview of the currently active theme configuration.
+    pub fn load_active_theme_preview(&self, tx: mpsc::Sender<AppMessage>) {
+        let Some(config_path) = self.active_config_path.clone() else {
+            return;
+        };
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let cmd = get_omp_binary().to_string();
+
+        handle.spawn(async move {
+            if let Ok(preview) = Self::generate_theme_preview(&config_path, &cmd).await {
+                let _ = tx.send(AppMessage::ActiveThemePreviewLoaded(preview)).await;
+            }
+        });
+    }
+
     /// Checks if we are running inside the Kitty terminal
     pub fn is_kitty() -> bool {
         std::env::var("KITTY_PID").is_ok()
@@ -1466,8 +1522,10 @@ except Exception:
         self.active_font_preview_task = Some(handle);
     }
 
-    /// Handles automatic installation of Oh My Posh via WinGet (Windows) or Homebrew (Linux/macOS)
+    /// Handles automatic installation of Oh My Posh via WinGet (Windows) or Homebrew/install script (Linux/macOS)
     pub fn install_omp(&self, tx: mpsc::Sender<AppMessage>) {
+        use tokio::io::{AsyncBufReadExt, BufReader};
+
         tokio::spawn(async move {
             if tx
                 .send(AppMessage::InstallProgress {
@@ -1519,13 +1577,12 @@ except Exception:
                         let _ = tokio::fs::create_dir_all(&home_bin).await;
                     }
 
-                    let cmd_str = format!(
-                        "curl -s https://ohmyposh.dev/install.sh | bash -s -- -d {}",
-                        home_bin.to_string_lossy()
-                    );
-
                     tokio::process::Command::new("bash")
-                        .args(["-c", &cmd_str])
+                        .env("POSHBUDDY_INSTALL_DIR", &home_bin)
+                        .args([
+                            "-c",
+                            "curl -sSf https://ohmyposh.dev/install.sh | bash -s -- -d \"$POSHBUDDY_INSTALL_DIR\"",
+                        ])
                         .stdout(std::process::Stdio::piped())
                         .stderr(std::process::Stdio::piped())
                         .spawn()
@@ -1534,30 +1591,56 @@ except Exception:
             .map_err(|e| e.to_string());
 
             match child {
-                Ok(mut child) => match child.wait().await {
-                    Ok(status) if status.success() => {
-                        if tx.send(AppMessage::InstallFinished).await.is_err() {}
+                Ok(mut child) => {
+                    let stdout_handle = child.stdout.take().map(|stdout| {
+                        let tx_out = tx.clone();
+                        tokio::spawn(async move {
+                            let mut lines = BufReader::new(stdout).lines();
+                            while let Ok(Some(line)) = lines.next_line().await {
+                                let _ = tx_out.send(AppMessage::InstallProgress { line }).await;
+                            }
+                        })
+                    });
+
+                    let stderr_handle = child.stderr.take().map(|stderr| {
+                        let tx_err = tx.clone();
+                        tokio::spawn(async move {
+                            let mut lines = BufReader::new(stderr).lines();
+                            while let Ok(Some(line)) = lines.next_line().await {
+                                let _ = tx_err.send(AppMessage::InstallProgress { line }).await;
+                            }
+                        })
+                    });
+
+                    let status = child.wait().await;
+                    if let Some(h) = stdout_handle {
+                        let _ = h.await;
                     }
-                    _ => {
-                        if tx
-                            .send(AppMessage::Error(format!(
-                                "Installation failed via {}",
-                                installer_name
-                            )))
-                            .await
-                            .is_err()
-                        {}
+                    if let Some(h) = stderr_handle {
+                        let _ = h.await;
                     }
-                },
+
+                    match status {
+                        Ok(s) if s.success() => {
+                            let _ = tx.send(AppMessage::InstallFinished).await;
+                        }
+                        _ => {
+                            let _ = tx
+                                .send(AppMessage::Error(format!(
+                                    "Installation failed via {}",
+                                    installer_name
+                                )))
+                                .await;
+                        }
+                    }
+                }
                 Err(e) => {
-                    if tx
+                    let _ = tx
                         .send(AppMessage::Error(format!(
                             "Could not start installer: {}",
                             e
                         )))
-                        .await
-                        .is_err()
-                    {}
+                        .await;
                 }
             }
         });
@@ -1872,6 +1955,7 @@ except Exception:
                         .await;
                     return;
                 }
+                let _ = tokio::fs::remove_file(&source_path).await;
                 dest
             } else {
                 source_path
@@ -1944,47 +2028,6 @@ except Exception:
         }
 
         Ok(())
-    }
-
-    /// Asynchronously installs a PowerShell module via the system shell
-    #[allow(dead_code)]
-    pub fn install_plugin(&self, name: String, module_name: String, tx: mpsc::Sender<AppMessage>) {
-        tokio::spawn(async move {
-            if tx
-                .send(AppMessage::InstallProgress {
-                    line: format!("Installing module: {}...", name),
-                })
-                .await
-                .is_err()
-            {
-                return;
-            }
-
-            let output = tokio::process::Command::new("powershell")
-                .env("POSHBUDDY_MODULE_NAME", &module_name)
-                .args([
-                    "-Command",
-                    "Install-Module -Name $env:POSHBUDDY_MODULE_NAME -Scope CurrentUser -Force -Confirm:$false",
-                ])
-                .output()
-                .await;
-
-            match output {
-                Ok(out) if out.status.success() => {
-                    if tx.send(AppMessage::SegmentToggled(name)).await.is_err() {}
-                }
-                _ => {
-                    if tx
-                        .send(AppMessage::Error(format!(
-                            "Failed to install module {}",
-                            module_name
-                        )))
-                        .await
-                        .is_err()
-                    {}
-                }
-            }
-        });
     }
 
     /// Restores the last backup created for all detected profiles
@@ -2347,5 +2390,59 @@ mod tests {
         let res = App::backup_profiles(&[existing.clone(), missing], &backup_manager, "bubbles");
         assert!(res.is_ok());
         assert_eq!(backup_manager.list_backups(&existing).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_find_active_config_path_skips_commented_lines() {
+        let temp_dir = tempdir().unwrap();
+        let dir = temp_dir.path();
+        let profile = dir.join(".zshrc");
+        let commented_theme = dir.join("commented.omp.json");
+        let active_theme = dir.join("active.omp.json");
+
+        fs::write(&commented_theme, "{}").unwrap();
+        fs::write(&active_theme, "{}").unwrap();
+        fs::write(
+            &profile,
+            format!(
+                "# eval \"$(oh-my-posh init zsh --config '{}')\"\neval \"$(oh-my-posh init zsh --config '{}')\"\n",
+                commented_theme.display(),
+                active_theme.display()
+            ),
+        )
+        .unwrap();
+
+        let app = create_dummy_app(vec![profile]);
+        assert_eq!(app.find_active_config_path(), Some(active_theme));
+    }
+
+    #[test]
+    fn test_add_segment_respects_top_level_segments_and_null_blocks() {
+        let mut file = NamedTempFile::new().unwrap();
+        write!(
+            file,
+            r#"{{
+            "blocks": null,
+            "segments": [
+                {{ "type": "git" }}
+            ]
+        }}"#
+        )
+        .unwrap();
+
+        let mut app = App::new();
+        app.active_config_path = Some(file.path().to_path_buf());
+        app.refresh_active_segments();
+
+        // Already present in top-level "segments" — should be a no-op
+        app.add_segment("git").unwrap();
+        let content_after_existing = fs::read_to_string(file.path()).unwrap();
+        let json_after_existing: serde_json::Value =
+            serde_json::from_str(&content_after_existing).unwrap();
+        assert!(json_after_existing["blocks"].is_null());
+
+        // Adding a new segment when "blocks" is null should replace null with an array rather than panicking
+        app.add_segment("node").unwrap();
+        assert!(app.active_segments.contains("node"));
     }
 }

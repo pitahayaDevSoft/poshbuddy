@@ -411,28 +411,6 @@ pub(crate) fn centered_rect(pct_x: u16, pct_y: u16, area: Rect) -> Rect {
         .split(vert[1])[1]
 }
 
-/// Render a section header with a decorative horizontal line
-#[allow(dead_code)]
-pub(crate) fn render_section_header(f: &mut Frame, area: Rect, title: &str, color: Color) {
-    let line = Line::from(vec![
-        Span::styled("  ▌ ", Style::default().fg(color)),
-        Span::styled(
-            title,
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        ),
-    ]);
-    f.render_widget(Paragraph::new(line), area);
-}
-
-/// Render a badge/pill span  
-#[allow(dead_code)]
-pub(crate) fn badge(text: &str, fg: Color, bg: Color) -> Span<'static> {
-    Span::styled(
-        format!(" {} ", text),
-        Style::default().fg(fg).bg(bg).add_modifier(Modifier::BOLD),
-    )
-}
-
 /// Render a status dot
 pub(crate) fn status_dot(active: bool) -> Span<'static> {
     if active {

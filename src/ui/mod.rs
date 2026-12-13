@@ -245,12 +245,6 @@ fn render_overlays(f: &mut Frame, app: &App) {
             .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(C_ACCENT));
 
-        // Filled progress bar using block chars
-        let bar_width = (modal_area.width as usize).saturating_sub(8).max(1);
-        let filled = ((progress / 100.0) * bar_width as f32) as usize;
-        let empty = bar_width.saturating_sub(filled);
-        let bar = format!("{}{}", "█".repeat(filled), "░".repeat(empty));
-
         let gauge = Gauge::default()
             .block(Block::default().padding(Padding::new(2, 2, 1, 1)))
             .gauge_style(Style::default().fg(C_GRAD_2).bg(Color::Rgb(30, 40, 55)))
@@ -266,8 +260,6 @@ fn render_overlays(f: &mut Frame, app: &App) {
             .split(block.inner(modal_area));
 
         f.render_widget(block, modal_area);
-
-        let _ = bar; // silence unused warning; bar is illustrative
 
         f.render_widget(
             Paragraph::new(vec![Line::from(vec![

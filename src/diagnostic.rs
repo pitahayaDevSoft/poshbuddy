@@ -100,17 +100,9 @@ impl Diagnostic {
         Self
     }
 
-    /// Verifies if Oh My Posh is installed in system PATH
+    /// Verifies if Oh My Posh is installed in system PATH or standard fallback locations
     pub fn check_oh_my_posh() -> bool {
-        let output = if cfg!(windows) {
-            Command::new("cmd")
-                .args(["/C", "where oh-my-posh"])
-                .output()
-        } else {
-            Command::new("which").arg("oh-my-posh").output()
-        };
-
-        output.map(|o| o.status.success()).unwrap_or(false)
+        crate::app::App::detect_omp_binary().is_some()
     }
 
     /// Verifies if PowerShell is available
@@ -162,11 +154,14 @@ impl Diagnostic {
 
         if let Some(config_idx) = script.find("--config") {
             let after_config = &script[config_idx + 8..];
-            if let Some(quote_idx) = after_config.find(['"', '\'']) {
-                let quote_char = after_config.chars().nth(quote_idx).unwrap();
-                let path_end = after_config[quote_idx + 1..].find(quote_char).unwrap_or(0);
-                if path_end > 0 {
-                    let theme_path = &after_config[quote_idx + 1..quote_idx + 1 + path_end];
+            if let Some(quote_idx) = after_config.find(['"', '\''])
+                && let Some(quote_char) = after_config[quote_idx..].chars().next()
+            {
+                let rest = &after_config[quote_idx + quote_char.len_utf8()..];
+                if let Some(path_end) = rest.find(quote_char)
+                    && path_end > 0
+                {
+                    let theme_path = &rest[..path_end];
                     if !Path::new(theme_path).exists() {
                         result.add_warning(format!(
                             "Referenced theme path does not exist: {}",
@@ -215,8 +210,8 @@ impl Diagnostic {
                     if let Ok(metadata) = std::fs::metadata(profile_path) {
                         let permissions = metadata.permissions();
                         let mode = permissions.mode();
-                        if mode & 0o111 == 0 {
-                            result.add_warning("Profile does not have execution permissions");
+                        if mode & 0o444 == 0 {
+                            result.add_warning("Profile does not have read permissions");
                         }
                     }
                 }
@@ -459,6 +454,42 @@ mod tests {
                 .warnings
                 .iter()
                 .any(|w| w.contains("No active Oh My Posh configuration"))
+        );
+    }
+
+    #[test]
+    fn test_validate_script_utf8_before_config_quote() {
+        let diag = Diagnostic::new();
+        let script =
+            "# café 🚀 prompt\noh-my-posh init zsh --config \"/nonexistent/café.omp.json\"";
+        let result = diag.validate_script_syntax(script);
+        assert!(result.is_valid());
+        assert!(
+            result
+                .warnings
+                .iter()
+                .any(|w| w.contains("Referenced theme path does not exist"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_check_profile_unix_0644_no_exec_warning() {
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+
+        let diag = Diagnostic::new();
+        let mut temp_file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(temp_file, "export FOO=bar").unwrap();
+        std::fs::set_permissions(temp_file.path(), std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        let result = diag.check_profile(temp_file.path()).unwrap();
+        assert!(result.is_valid());
+        assert!(
+            !result
+                .warnings
+                .iter()
+                .any(|w| w.contains("execution permissions"))
         );
     }
 }

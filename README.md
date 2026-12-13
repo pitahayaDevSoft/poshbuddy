@@ -1,6 +1,6 @@
 # PoshBuddy
 
-[![Build](https://github.com/pitahayadevsoft/poshbuddy/actions/workflows/rust.yml/badge.svg)](https://github.com/pitahayadevsoft/poshbuddy/actions/workflows/rust.yml) ![Version](https://img.shields.io/badge/version-0.8.1-blue) ![License](https://img.shields.io/badge/license-MIT-green) [![Security Scan](https://github.com/pitahayadevsoft/poshbuddy/actions/workflows/security.yml/badge.svg)](https://github.com/pitahayadevsoft/poshbuddy/actions/workflows/security.yml)
+[![Build](https://github.com/pitahayadevsoft/poshbuddy/actions/workflows/rust.yml/badge.svg)](https://github.com/pitahayadevsoft/poshbuddy/actions/workflows/rust.yml) ![Version](https://img.shields.io/badge/version-0.8.2-blue) ![License](https://img.shields.io/badge/license-MIT-green) [![Security Scan](https://github.com/pitahayadevsoft/poshbuddy/actions/workflows/security.yml/badge.svg)](https://github.com/pitahayadevsoft/poshbuddy/actions/workflows/security.yml)
 
 PoshBuddy manages Oh My Posh configurations. It provides a terminal user interface (TUI) and a command-line interface (CLI) to configure themes and install Nerd Fonts on Windows, Linux, and macOS. It supports PowerShell, Bash, Zsh, and Fish shells.
 

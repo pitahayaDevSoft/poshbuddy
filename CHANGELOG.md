@@ -5,6 +5,21 @@ All notable changes to PoshBuddy will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.2] - 2026-12-13
+
+### Fixed
+- **Diagnostics Safety & Accuracy**: Fixed a UTF-8 byte-offset panic in `Diagnostic::validate_script_syntax`, unified `Diagnostic::check_oh_my_posh` with `App::detect_omp_binary()` (supporting `oh-my-posh`, `ohmyposh`, and fallback directories), and replaced the false-positive Unix execute-permission check on `0644` shell profiles with a read-permission check.
+- **Remote API & Schema Hardening**: Required `status().is_success()` and array validation in `setup_app_task_with_urls` so HTTP error responses (such as GitHub 403 rate limits) do not clear catalogs; hardened `is_safe_theme_name` path-traversal checks and target directory creation in `download_theme_file` / `download_to_temp`; and fixed `parse_segments_from_schema` so `"cargo"` categorizes under `Package Managers` instead of matching `"go"`.
+- **Backup Engine Reliability**: Eliminated same-millisecond filename collisions in `BackupManager::generate_backup_name`, read backup payloads before creating pre-restore safety snapshots with `.meta` sidecars in `restore_backup`, and switched `.meta` parsing to `strip_prefix("description=")`.
+- **TUI & Service Stability**: Skipped `#`-commented lines in `find_active_config_path`, handled top-level `segments` and `blocks: null` safely in `add_segment`, cleaned temporary downloaded theme files in `apply_theme_advanced`, quoted `POSHBUDDY_INSTALL_DIR` safely with async `stdout`/`stderr` streaming in `install_omp`, exited `AppState::Loading` cleanly after catalog load and refreshed OMP detection on `InstallFinished`, allowed typing `'1'`/`'2'`/`'3'`/`'q'` in active TUI search filters, wired `ActiveThemePreviewLoaded`, reduced redundant Kitty graphics emissions, and updated the dashboard repository URL.
+
+### Changed
+- **Dependency Updates**: Upgraded `ansi-to-tui` to `9.0.0`, narrowed `tokio` features to only required components, and ran `cargo update` (including `rustls 0.23.49`, resolving Dependabot security alerts).
+- **CLI & UI Cleanup**: Extracted shared `handle_segment_toggle_cli` in `src/main.rs` and removed unused helpers and lint suppressions across `src/ui/` and `src/app/`.
+
+### Chore
+- **Repository Hygiene**: Removed broken `.agents/skills` symlinks, `.gitconfig`, `patch.py`, unmapped `docs/poshbuddy.wiki` gitlink, duplicate media (`docs/docs/demo.gif`, `docs/demo.gif`, `assets/demo.jpg`, `assets/demo.webp`), stale templates/prototype/audit files, and internal AI docs from `docs/`; tracked `docs/demo.cast` for GitHub Pages; cleaned `.github/dependabot.yml`; updated `docs/index.html` and `Cargo.toml` exclude rules; and normalized tracked file modes from `100755` to `100644`.
+
 ## [0.8.1] - 2026-11-21
 
 ### Fixed

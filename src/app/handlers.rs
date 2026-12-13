@@ -15,6 +15,9 @@ impl App {
                     fonts.sort_by(|a, b| a.name.cmp(&b.name));
                     self.fonts = fonts;
                     self.fonts_list_state.select(Some(0));
+                    if self.state == AppState::Loading {
+                        self.state = AppState::Welcome;
+                    }
                     if let Some(f) = self.filtered_font_at(0) {
                         self.load_font_preview(f, tx.clone());
                     }
@@ -40,8 +43,14 @@ impl App {
                         self.theme_preview = preview;
                     }
                 }
+                AppMessage::ActiveThemePreviewLoaded(preview) => {
+                    self.active_theme_preview = preview;
+                }
                 AppMessage::RemoteThemesLoaded(themes) => {
                     self.remote_themes = themes;
+                    if self.state == AppState::Loading {
+                        self.state = AppState::Welcome;
+                    }
                 }
                 AppMessage::SegmentsLoaded(segments) => {
                     self.segments = segments;
@@ -66,6 +75,8 @@ impl App {
                         }
                         self.active_config_path = Some(path);
                         self.refresh_active_segments(); // Update segments cache for the new theme
+                        self.refresh_backup_count();
+                        self.load_active_theme_preview(tx.clone());
                     }
                 }
                 AppMessage::InstallUpdate { stage, percentage } => {
@@ -100,6 +111,7 @@ impl App {
                     }
                 }
                 AppMessage::InstallFinished => {
+                    self.check_omp_installed();
                     self.state = AppState::Loading;
                     let themes_dir = self.themes_dir.clone();
                     tokio::spawn(crate::api::setup_app_task(tx.clone(), themes_dir));
@@ -302,15 +314,20 @@ impl App {
                             }
                             3 => {
                                 // Randomize Style
-                                if !self.themes.is_empty() {
+                                let all_themes = self.filtered_themes();
+                                if all_themes.is_empty() {
+                                    self.state = AppState::Error(
+                                        "No themes available to randomize.".to_string(),
+                                    );
+                                } else {
                                     use std::time::{SystemTime, UNIX_EPOCH};
-                                    let idx = SystemTime::now()
+                                    let idx = (SystemTime::now()
                                         .duration_since(UNIX_EPOCH)
                                         .unwrap_or_default()
-                                        .as_secs()
-                                        as usize
-                                        % self.themes.len();
-                                    if let Some(t) = self.themes.get(idx).cloned() {
+                                        .as_nanos()
+                                        as usize)
+                                        % all_themes.len();
+                                    if let Some(t) = all_themes.get(idx).cloned() {
                                         self.apply_theme_advanced(t, tx.clone());
                                     }
                                 }
@@ -469,6 +486,12 @@ impl App {
 
             AppState::Main => {
                 // --- 3. VIEW-SPECIFIC NAVIGATION (In Main) ---
+                let filter_empty = match self.active_view {
+                    ActiveView::Themes => self.filter.is_empty(),
+                    ActiveView::Fonts => self.fonts_filter.is_empty(),
+                    ActiveView::Segments => self.segments_filter.is_empty(),
+                };
+
                 match key.code {
                     KeyCode::Tab => {
                         self.active_view = match self.active_view {
@@ -484,11 +507,11 @@ impl App {
                         }
                         return Ok(false);
                     }
-                    KeyCode::Char('1') => {
+                    KeyCode::Char('1') if filter_empty => {
                         self.active_view = ActiveView::Themes;
                         return Ok(false);
                     }
-                    KeyCode::Char('2') => {
+                    KeyCode::Char('2') if filter_empty => {
                         self.active_view = ActiveView::Fonts;
                         if let Some(i) = self.fonts_list_state.selected()
                             && let Some(f) = self.filtered_font_at(i)
@@ -497,7 +520,7 @@ impl App {
                         }
                         return Ok(false);
                     }
-                    KeyCode::Char('3') => {
+                    KeyCode::Char('3') if filter_empty => {
                         self.active_view = ActiveView::Segments;
                         return Ok(false);
                     }
@@ -539,7 +562,9 @@ impl App {
                         return Ok(false);
                     }
 
-                    KeyCode::Char('q') if key.modifiers.is_empty() => return Ok(true),
+                    KeyCode::Char('q') if filter_empty && key.modifiers.is_empty() => {
+                        return Ok(true);
+                    }
 
                     KeyCode::Char(c) => {
                         match self.active_view {
@@ -671,6 +696,7 @@ impl App {
                         self.state = AppState::Error(format!("Failed to toggle segment: {}", e));
                     } else {
                         self.state = AppState::SegmentSuccess(segment.name.clone());
+                        self.load_active_theme_preview(tx);
                     }
                 }
             }
@@ -765,6 +791,35 @@ mod tests {
             tx.clone(),
         );
         assert_eq!(app.active_view, ActiveView::Themes);
+    }
+
+    #[tokio::test]
+    async fn test_handle_input_typing_q_and_digits_when_filter_non_empty() {
+        let mut app = create_test_app();
+        app.state = AppState::Main;
+        app.active_view = ActiveView::Themes;
+        let (tx, _rx) = mpsc::channel(1);
+
+        // Start filter with 'm'
+        let _ = app.handle_input(
+            KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE),
+            tx.clone(),
+        );
+        assert_eq!(app.filter, "m");
+
+        // Typing '3', '1', '2', 'q' while filter is non-empty appends to filter instead of switching tabs or quitting
+        for ch in ['3', '1', '2', 'q'] {
+            let should_quit = app
+                .handle_input(
+                    KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE),
+                    tx.clone(),
+                )
+                .unwrap();
+            assert!(!should_quit);
+        }
+
+        assert_eq!(app.active_view, ActiveView::Themes);
+        assert_eq!(app.filter, "m312q");
     }
 }
 
@@ -1078,5 +1133,28 @@ mod handle_messages_tests {
         } else {
             panic!("Expected state to be AppState::InstallingDependency");
         }
+    }
+
+    #[tokio::test]
+    async fn test_handle_messages_loading_transitions_to_welcome_on_catalog_load() {
+        let mut app = create_test_app();
+        app.state = AppState::Loading;
+        let (tx, mut rx) = mpsc::channel(2);
+
+        let _ = tx.try_send(AppMessage::RemoteThemesLoaded(vec![RemoteTheme {
+            name: "bubbles".to_string(),
+            download_url: "https://example.com/bubbles.omp.json".to_string(),
+            sha: "abc".to_string(),
+        }]));
+        app.handle_messages(&mut rx, tx.clone());
+        assert_eq!(app.state, AppState::Welcome);
+
+        app.state = AppState::Loading;
+        let _ = tx.try_send(AppMessage::FontsLoaded(vec![FontAsset {
+            name: "FiraCode".to_string(),
+            download_url: "https://example.com/fc".to_string(),
+        }]));
+        app.handle_messages(&mut rx, tx.clone());
+        assert_eq!(app.state, AppState::Welcome);
     }
 }

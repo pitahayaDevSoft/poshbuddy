@@ -37,13 +37,17 @@ playwright-report/
 node_modules/
 
 # Agent / tooling directories
+.agents/
 .bin/
 .claude/
 .codegraph/
 .manifests/
+.trunk/
+docs/poshbuddy.wiki/
 scratch/
 tsmaps/
 
 # Misc
 *.cast
+!docs/demo.cast
 *.code-workspace

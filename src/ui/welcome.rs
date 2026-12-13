@@ -198,7 +198,7 @@ fn render_welcome_footer(f: &mut Frame, area: Rect, app: &App) {
         ),
         Span::styled("  ·  ", Style::default().fg(Color::Rgb(40, 55, 75))),
         Span::styled(
-            "github.com/julesklord/poshbuddy",
+            "github.com/pitahayadevsoft/poshbuddy",
             Style::default().fg(Color::Rgb(60, 80, 110)),
         ),
     ]);

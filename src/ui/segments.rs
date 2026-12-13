@@ -2,7 +2,7 @@ use crate::app::App;
 use crate::ui::components::{
     layout_header_content, layout_two_columns, render_search_bar, status_dot,
 };
-use crate::ui::{C_ACCENT, C_ACTIVE, C_BLACK, C_DIM, C_ERROR, C_GRAD_2, C_LOCAL, C_WHITE};
+use crate::ui::{C_ACCENT, C_ACTIVE, C_BLACK, C_DIM, C_GRAD_2, C_LOCAL, C_WHITE};
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
@@ -85,11 +85,6 @@ fn render_segment_list(f: &mut Frame, area: Rect, app: &mut App) {
     .into_iter();
 
     let count = app.filtered_segments_count();
-    let active_count = app
-        .segments
-        .iter()
-        .filter(|s| app.is_segment_active(s))
-        .count();
 
     let title = if app.segments_filter.is_empty() {
         format!(" 󰓣 Components  {} ", count)
@@ -122,9 +117,6 @@ fn render_segment_list(f: &mut Frame, area: Rect, app: &mut App) {
     }
 
     f.render_stateful_widget(list, area, &mut app.segments_list_state);
-
-    // Active count strip at very bottom — show overall stats
-    let _ = active_count; // used for context
 }
 
 fn render_segment_detail(f: &mut Frame, area: Rect, app: &mut App) {
@@ -307,7 +299,4 @@ fn render_segment_detail(f: &mut Frame, area: Rect, app: &mut App) {
         ),
         split[1],
     );
-
-    // suppress unused
-    let _ = (C_ERROR,);
 }

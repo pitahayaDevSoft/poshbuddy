@@ -59,6 +59,7 @@ pub enum AppMessage {
         preview: String,
         request_id: u64,
     },
+    ActiveThemePreviewLoaded(String),
     FontPreviewLoaded {
         font_name: String,
         base64_image: String,
@@ -81,6 +82,7 @@ pub enum AppMessage {
     Error(String),
     FontInstalled(String),
     RemoteThemesLoaded(Vec<RemoteTheme>),
+    #[cfg_attr(not(test), expect(dead_code))]
     SegmentToggled(String),
     SegmentsLoaded(Vec<SegmentAsset>),
 }

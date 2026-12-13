@@ -98,6 +98,30 @@ async fn handle_cli_command(command: Commands) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn handle_segment_toggle_cli(app: &mut App, name: &str) -> Result<(), Box<dyn Error>> {
+    let seg = app
+        .segments
+        .iter()
+        .find(|s| s.name.eq_ignore_ascii_case(name) || s.segment_type.eq_ignore_ascii_case(name))
+        .cloned();
+
+    if let Some(s) = seg {
+        match app.toggle_segment(&s) {
+            Ok(_) => {
+                println!("✅ Segment '{}' toggled successfully!", s.name);
+                Ok(())
+            }
+            Err(e) => {
+                eprintln!("❌ Error toggling segment: {}", e);
+                Err(e.into())
+            }
+        }
+    } else {
+        eprintln!("❌ Error: Segment '{}' not found.", name);
+        Err(format!("Segment '{}' not found.", name).into())
+    }
+}
+
 async fn handle_set_command(target: SetTarget, app: &mut App) -> Result<(), Box<dyn Error>> {
     match target {
         SetTarget::Theme { name } => {
@@ -138,64 +162,20 @@ async fn handle_set_command(target: SetTarget, app: &mut App) -> Result<(), Box<
                         _ => {}
                     }
                 }
-                return Err("Theme application task ended unexpectedly.".into());
+                Err("Theme application task ended unexpectedly.".into())
             } else {
                 eprintln!("❌ Error: Theme '{}' not found.", name);
-                return Err(format!("Theme '{}' not found.", name).into());
+                Err(format!("Theme '{}' not found.", name).into())
             }
         }
-        SetTarget::Segment { name } => {
-            let seg = app
-                .segments
-                .iter()
-                .find(|s| {
-                    s.name.eq_ignore_ascii_case(&name) || s.segment_type.eq_ignore_ascii_case(&name)
-                })
-                .cloned();
-
-            if let Some(s) = seg {
-                match app.toggle_segment(&s) {
-                    Ok(_) => println!("✅ Segment '{}' toggled successfully!", s.name),
-                    Err(e) => {
-                        eprintln!("❌ Error toggling segment: {}", e);
-                        return Err(e.into());
-                    }
-                }
-            } else {
-                eprintln!("❌ Error: Segment '{}' not found.", name);
-                return Err(format!("Segment '{}' not found.", name).into());
-            }
-        }
+        SetTarget::Segment { name } => handle_segment_toggle_cli(app, &name),
     }
-    Ok(())
 }
 
 async fn handle_toggle_command(target: ToggleTarget, app: &mut App) -> Result<(), Box<dyn Error>> {
     match target {
-        ToggleTarget::Segment { name } => {
-            let seg = app
-                .segments
-                .iter()
-                .find(|s| {
-                    s.name.eq_ignore_ascii_case(&name) || s.segment_type.eq_ignore_ascii_case(&name)
-                })
-                .cloned();
-
-            if let Some(s) = seg {
-                match app.toggle_segment(&s) {
-                    Ok(_) => println!("✅ Segment '{}' toggled successfully!", s.name),
-                    Err(e) => {
-                        eprintln!("❌ Error toggling segment: {}", e);
-                        return Err(e.into());
-                    }
-                }
-            } else {
-                eprintln!("❌ Error: Segment '{}' not found.", name);
-                return Err(format!("Segment '{}' not found.", name).into());
-            }
-        }
+        ToggleTarget::Segment { name } => handle_segment_toggle_cli(app, &name),
     }
-    Ok(())
 }
 
 async fn handle_install_command(
@@ -336,26 +316,40 @@ async fn run_tui() -> Result<(), Box<dyn Error>> {
     // Create an mpsc channel for async background tasks to communicate with the UI loop
     let (tx, mut rx) = mpsc::channel(64);
 
-    // Initial fetch of themes, fonts, and official segment schema in the background
+    // Initial fetch of themes, fonts, official segment schema, and active prompt preview in the background
     app.fetch_official_themes(tx.clone());
+    app.load_active_theme_preview(tx.clone());
+
+    let mut last_kitty_render: Option<(String, u16, u16)> = None;
 
     // 3. Main Application Loop
     loop {
         app.handle_messages(&mut rx, tx.clone());
-        app.spinner_tick += 1;
+        app.spinner_tick = app.spinner_tick.wrapping_add(1);
         terminal.draw(|f| crate::ui::ui(f, &mut app))?;
 
-        // Render Kitty Graphics font preview if applicable
-        if let Some((x, y)) = app.kitty_preview_position
-            && let Some(ref font_name) = app.selected_font_name
-            && let Some(base64_image) = app.font_preview_cache.get(font_name)
-        {
+        // Render Kitty Graphics font preview only when selection or coordinates change
+        let current_kitty = app
+            .kitty_preview_position
+            .zip(app.selected_font_name.as_ref())
+            .filter(|(_, font_name)| app.font_preview_cache.contains_key(font_name.as_str()))
+            .map(|((x, y), font_name)| (font_name.clone(), x, y));
+
+        if current_kitty != last_kitty_render {
             use std::io::Write;
             let stdout = std::io::stdout();
             let mut handle = stdout.lock();
-            let _ = write!(handle, "\x1b[{};{}H", y + 1, x + 1);
-            let _ = write!(handle, "\x1b_Ga=T,f=32,m=0,c=45,r=1;{}\x1b\\", base64_image);
-            let _ = handle.flush();
+            if let Some((ref font_name, x, y)) = current_kitty
+                && let Some(base64_image) = app.font_preview_cache.get(font_name)
+            {
+                let _ = write!(handle, "\x1b[{};{}H", y + 1, x + 1);
+                let _ = write!(handle, "\x1b_Ga=T,f=32,m=0,c=45,r=1;{}\x1b\\", base64_image);
+                let _ = handle.flush();
+            } else if last_kitty_render.is_some() {
+                let _ = write!(handle, "\x1b_Ga=d\x1b\\");
+                let _ = handle.flush();
+            }
+            last_kitty_render = current_kitty;
         }
 
         if event::poll(Duration::from_millis(30))?

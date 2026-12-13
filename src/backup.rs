@@ -108,9 +108,9 @@ impl BackupManager {
         Ok(())
     }
 
-    /// Generates a unique backup name based on timestamp
+    /// Generates a unique backup name based on timestamp, avoiding same-millisecond collisions.
     fn generate_backup_name(&self, original_path: &Path) -> PathBuf {
-        let timestamp = SystemTime::now()
+        let mut timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as u64;
@@ -125,8 +125,14 @@ impl BackupManager {
             .and_then(|s| s.to_str())
             .unwrap_or("ps1");
 
-        let backup_name = format!("{}_{}.backup.{}", filename, timestamp, extension);
-        self.backup_dir.join(backup_name)
+        loop {
+            let backup_name = format!("{}_{}.backup.{}", filename, timestamp, extension);
+            let candidate = self.backup_dir.join(backup_name);
+            if !candidate.exists() {
+                return candidate;
+            }
+            timestamp = timestamp.saturating_add(1);
+        }
     }
 
     /// Creates a backup of the specified profile
@@ -219,8 +225,8 @@ impl BackupManager {
                         .and_then(|content| {
                             content
                                 .lines()
-                                .find(|l| l.starts_with("description="))
-                                .map(|l| l.trim_start_matches("description=").to_string())
+                                .find_map(|l| l.strip_prefix("description="))
+                                .map(str::to_string)
                         })
                         .unwrap_or_else(|| "No description".to_string());
 
@@ -283,20 +289,33 @@ impl BackupManager {
             return Err(BackupError::BackupNotFound(backup_path.to_path_buf()));
         }
 
-        // First backup the current state before restoring
-        if target_path.exists() {
-            let pre_restore_backup = self.generate_backup_name(target_path);
-            let current_content = fs::read(target_path)?;
-            fs::write(&pre_restore_backup, current_content)?;
-        }
-
-        // Perform the restoration
+        // Read the backup first so a unreadable backup never triggers side-effect writes
         let backup_content = fs::read(backup_path).map_err(|e| BackupError::RestoreFailed {
             backup: backup_path.to_path_buf(),
             target: target_path.to_path_buf(),
             source: e,
         })?;
 
+        // Backup the current state before restoring
+        if target_path.exists() {
+            self.ensure_backup_dir()?;
+            let pre_restore_backup = self.generate_backup_name(target_path);
+            let current_content = fs::read(target_path)?;
+            fs::write(&pre_restore_backup, current_content)?;
+
+            let meta_path = pre_restore_backup.with_extension("meta");
+            let meta_content = format!(
+                "original_path={}\ndescription=Pre-restore safety backup\ntimestamp={}",
+                target_path.display(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64
+            );
+            fs::write(meta_path, meta_content)?;
+        }
+
+        // Perform the restoration
         fs::write(target_path, backup_content).map_err(|e| BackupError::RestoreFailed {
             backup: backup_path.to_path_buf(),
             target: target_path.to_path_buf(),
@@ -494,5 +513,27 @@ mod tests {
         fs::write(&profile, "modified bashrc").unwrap();
         manager.restore_latest(&profile).unwrap();
         assert_eq!(fs::read_to_string(&profile).unwrap(), "export PATH=$PATH");
+    }
+
+    #[test]
+    fn test_backup_and_immediate_restore_no_collision() {
+        let (manager, temp_dir) = create_test_backup_manager();
+        let profile = create_test_profile(temp_dir.path(), "profile.ps1", "original content");
+
+        let backup_path = manager.backup_profile(&profile, "Initial backup").unwrap();
+        assert!(backup_path.exists());
+
+        fs::write(&profile, "edited content").unwrap();
+        let restored = manager.restore_latest(&profile).unwrap();
+        assert_eq!(restored.description, "Initial backup");
+        assert_eq!(fs::read_to_string(&profile).unwrap(), "original content");
+
+        let backups = manager.list_backups(&profile).unwrap();
+        assert_eq!(backups.len(), 2);
+        assert!(
+            backups
+                .iter()
+                .any(|b| b.description == "Pre-restore safety backup")
+        );
     }
 }

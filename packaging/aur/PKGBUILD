@@ -1,6 +1,6 @@
 # Maintainer: Julio <julesklord@gmail.com>
 pkgname=poshbuddy
-pkgver=0.8.1
+pkgver=0.8.2
 pkgrel=1
 pkgdesc="A professional TUI Theme Management for Oh My Posh"
 arch=('x86_64' 'aarch64')

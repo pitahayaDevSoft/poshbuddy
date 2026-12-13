@@ -1,8 +1,6 @@
 use crate::app::App;
-use crate::ui::components::{render_search_bar, status_dot};
-use crate::ui::{
-    C_ACCENT, C_DIM, C_ERROR, C_GRAD_1, C_GRAD_2, C_GRAD_3, C_LOCAL, C_REMOTE, C_WHITE,
-};
+use crate::ui::components::render_search_bar;
+use crate::ui::{C_ACCENT, C_DIM, C_GRAD_1, C_GRAD_2, C_GRAD_3, C_LOCAL, C_REMOTE, C_WHITE};
 use ansi_to_tui::IntoText as _;
 use ratatui::{
     Frame,
@@ -277,9 +275,6 @@ fn render_themes_preview(f: &mut Frame, area: Rect, app: &App, is_empty: bool) {
         ),
         split[1],
     );
-
-    // suppress unused
-    let _ = (C_ERROR, C_GRAD_1, C_GRAD_2, status_dot);
 }
 
 fn split_line_by_gap(line: &str) -> (String, String) {

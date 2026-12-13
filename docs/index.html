@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PoshBuddy — Surgical Theme Management for Oh My Posh</title>
-    <meta name="description" content="PoshBuddy v0.8.1 — A professional TUI & CLI tool written in Rust to manage Oh My Posh themes, install Nerd Fonts, and configure shell profiles across PowerShell, Bash, Zsh, and Fish. Features surgical JSON editing, async theme discovery, and safe profile injection.">
+    <meta name="description" content="PoshBuddy v0.8.2 — A professional TUI & CLI tool written in Rust to manage Oh My Posh themes, install Nerd Fonts, and configure shell profiles across PowerShell, Bash, Zsh, and Fish. Features surgical JSON editing, async theme discovery, and safe profile injection.">
     <meta name="keywords" content="oh-my-posh, theme manager, terminal, rust, tui, cli, nerd-fonts, powershell, ricing, dotfiles">
     <meta property="og:title" content="PoshBuddy — Surgical Theme Management for Oh My Posh">
     <meta property="og:description" content="Professional TUI & CLI tool in Rust for managing Oh My Posh configurations. 240+ themes, Nerd Fonts, multi-shell support.">
@@ -179,7 +179,7 @@
                                                   __/ |
                                                  |___/ </div>
                             <div class="tagline">surgical management for oh-my-posh configurations</div>
-                            <div class="version-badge">v0.8.1 • rust 2024 edition • mit license</div>
+                            <div class="version-badge">v0.8.2 • rust 2024 edition • mit license</div>
                         </div>
                     </div>
 
@@ -195,7 +195,7 @@
                         </div>
                         <div class="window-body">
                             <div class="neofetch-container">
-                                <div class="neofetch-line"><span class="neofetch-key">Project</span>: <span class="neofetch-val">poshbuddy v0.8.1</span></div>
+                                <div class="neofetch-line"><span class="neofetch-key">Project</span>: <span class="neofetch-val">poshbuddy v0.8.2</span></div>
                                 <div class="neofetch-line"><span class="neofetch-key">Engine</span>: <span class="neofetch-val">Rust (Standard ISO - 2024 Edition)</span></div>
                                 <div class="neofetch-line"><span class="neofetch-key">TUI-Lib</span>: <span class="neofetch-val">Ratatui v0.30</span></div>
                                 <div class="neofetch-line"><span class="neofetch-key">Async Runtime</span>: <span class="neofetch-val">Tokio (full)</span></div>
@@ -403,7 +403,7 @@
                         </div>
                         <div class="window-body">
                             <div class="terminal-scrollback" id="term-history">
-                                <div class="terminal-line term-output">PoshBuddy Interactive Terminal Simulator [v0.8.1]</div>
+                                <div class="terminal-line term-output">PoshBuddy Interactive Terminal Simulator [v0.8.2]</div>
                                 <div class="terminal-line term-output">Type 'help' to see list of valid commands. Try the clickable preset commands below!</div>
                             </div>
                             
@@ -728,7 +728,7 @@
                                     <h3>Operational Procedures</h3>
                                     <p><b>1. Environmental Configuration:</b> It is highly recommended to run the Diagnostic view <code>[D]</code> on clean environments. If Nerd Fonts or Oh My Posh binaries are not detected, the installation interfaces will guide automated downloads.</p>
                                     <p><b>2. Marker Verification:</b> PoshBuddy writes variables into shell profiles wrapped inside marker comment pairs. If you wish to uninstall or replace PoshBuddy's control, simply remove the blocks starting with <code># PoshBuddy Start</code> and ending with <code># PoshBuddy End</code>. The engine will safely ignore profiles lacking these markers.</p>
-                                    <p><b>3. Safeguard Snapshots:</b> Under the hood, any edit triggers an automatic backup inside `docs/olds/` or the profile directory with a timestamp suffix (e.g. <code>.backup.20260603072810</code>). You can list and restore these via the TUI backup manager screen at any point.</p>
+                                    <p><b>3. Safeguard Snapshots:</b> Under the hood, any edit triggers an automatic backup inside <code>~/.poshbuddy/backups/</code> or the profile directory with a timestamp suffix (e.g. <code>.backup.20260603072810</code>). You can list and restore these via the TUI backup manager screen at any point.</p>
                                 </div>
 
                                 <!-- Requirements Section -->
@@ -848,9 +848,19 @@
                         <div class="changelog-container" id="changelog-content">
                             <div class="changelog-header">
                                 <h2>CHANGELOG</h2>
-                                <span class="changelog-version">v0.6.1</span>
+                                <span class="changelog-version">v0.8.2</span>
                             </div>
                             <div class="changelog-entries">
+                                <div class="changelog-entry">
+                                    <div class="changelog-date">2026-12-13</div>
+                                    <div class="changelog-title">v0.8.2 — Audit, Hygiene, Dependencies &amp; Bug Fixes</div>
+                                    <ul class="changelog-list">
+                                        <li><span class="change-type fix">[fix]</span> Fixed UTF-8 byte-offset panic, binary fallback detection, and 0644 permission false positives in Diagnostics</li>
+                                        <li><span class="change-type fix">[fix]</span> Hardened GitHub catalog error handling, path traversal checks, backup collision avoidance, and TUI search input</li>
+                                        <li><span class="change-type improvement">[improvement]</span> Updated Cargo dependencies (<code>rustls 0.23.49</code>, <code>ansi-to-tui 9.0.0</code>) and wired live active theme preview loading</li>
+                                        <li><span class="change-type improvement">[improvement]</span> Cleaned repository clutter, removed dead code, and normalized file permissions</li>
+                                    </ul>
+                                </div>
                                 <div class="changelog-entry">
                                     <div class="changelog-date">2026-07-03</div>
                                     <div class="changelog-title">v0.6.1 — Stability & Polish</div>

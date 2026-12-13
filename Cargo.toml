@@ -1,6 +1,6 @@
 [package]
 name = "poshbuddy"
-version = "0.8.1"
+version = "0.8.2"
 edition = "2024"
 authors = ["Julio <julesklord@gmail.com>"]
 description = "A professional TUI Theme Management for Oh My Posh"
@@ -14,34 +14,24 @@ exclude = [
     ".claude",
     ".codegraph",
     ".manifests",
-    "node_modules",
     ".github",
     ".trunk",
-    ".jules",
+    ".vscode",
     "assets",
     "docs",
-    "olds",
-    "tests",
-    ".vscode",
-    "demo.cast",
-    "package.json",
-    "package-lock.json",
-    "poshbuddy-windows-x86_64.zip",
     "AGENTS.md",
-    "DESIGN.md",
     "GEMINI.md",
-    "openssf_audit.md",
     "**/*.orig",
 ]
 
 [dependencies]
 ratatui = "0.30"
 crossterm = "0.29"
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "fs", "process", "time", "io-util"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 dirs = "7.0"
-ansi-to-tui = "8.0"
+ansi-to-tui = "9.0"
 chrono = "0.4"
 whoami = "2.1"
 reqwest = { version = "0.13", features = ["json"] }

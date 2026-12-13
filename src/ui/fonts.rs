@@ -1,6 +1,6 @@
 use crate::app::App;
 use crate::ui::components::render_search_bar;
-use crate::ui::{C_ACCENT, C_ACTIVE, C_BLACK, C_DIM, C_GRAD_2, C_GRAD_3, C_LOCAL, C_WHITE};
+use crate::ui::{C_ACCENT, C_BLACK, C_DIM, C_GRAD_2, C_LOCAL, C_WHITE};
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
@@ -223,7 +223,4 @@ pub(crate) fn render_fonts(f: &mut Frame, area: Rect, app: &mut App) {
             cols[1],
         );
     }
-
-    // suppress unused
-    let _ = (C_ACTIVE, C_GRAD_3);
 }

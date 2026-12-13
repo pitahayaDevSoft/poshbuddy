@@ -216,6 +216,7 @@ mod tests {
         home: Option<String>,
         userprofile: Option<String>,
         xdg_config_home: Option<String>,
+        shell: Option<String>,
     }
 
     impl EnvGuard {
@@ -227,6 +228,7 @@ mod tests {
                 home: env::var("HOME").ok(),
                 userprofile: env::var("USERPROFILE").ok(),
                 xdg_config_home: env::var("XDG_CONFIG_HOME").ok(),
+                shell: env::var("SHELL").ok(),
             }
         }
     }
@@ -263,6 +265,11 @@ mod tests {
                     env::set_var("XDG_CONFIG_HOME", v);
                 } else {
                     env::remove_var("XDG_CONFIG_HOME");
+                }
+                if let Some(ref v) = self.shell {
+                    env::set_var("SHELL", v);
+                } else {
+                    env::remove_var("SHELL");
                 }
             }
         }

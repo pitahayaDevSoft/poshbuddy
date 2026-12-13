@@ -49,6 +49,16 @@ pub fn check_internet_connectivity() -> bool {
     check_internet_connectivity_with_address("1.1.1.1:53")
 }
 
+/// Validates that a theme name is safe for single-file storage without path traversal.
+fn is_safe_theme_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && !name.contains("..")
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.contains('\0')
+}
+
 /// Downloads a remote theme file to the local themes directory
 pub async fn download_theme_file(
     name: &str,
@@ -59,9 +69,12 @@ pub async fn download_theme_file(
         return Err("Security Error: Only HTTPS URLs are allowed".to_string());
     }
     // Path Traversal Mitigation
-    if name.contains("..") || name.contains('/') || name.contains('\\') {
+    if !is_safe_theme_name(name) {
         return Err("Security Error: Potential path traversal detected in theme name".to_string());
     }
+    tokio::fs::create_dir_all(target_dir)
+        .await
+        .map_err(|e| format!("Failed to create themes dir: {}", e))?;
     let client = get_client();
     let file_path = target_dir.join(format!("{}.omp.json", name));
 
@@ -90,7 +103,7 @@ pub async fn download_to_temp(name: &str, url: &str) -> Result<std::path::PathBu
         return Err("Security Error: Only HTTPS URLs are allowed".to_string());
     }
     // Path Traversal Mitigation
-    if name.contains("..") || name.contains('/') || name.contains('\\') {
+    if !is_safe_theme_name(name) {
         return Err("Security Error: Potential path traversal detected in theme name".to_string());
     }
     let client = get_client();
@@ -139,12 +152,12 @@ pub async fn setup_app_task_with_urls(
         .await;
 
     if let Ok(r) = resp
+        && r.status().is_success()
         && let Ok(json) = r.json::<serde_json::Value>().await
+        && let Some(arr) = json.as_array()
     {
         // Processing JSON response to extract filenames and download URLs
-        let themes: Vec<RemoteTheme> = json
-            .as_array()
-            .unwrap_or(&vec![])
+        let themes: Vec<RemoteTheme> = arr
             .iter()
             .filter_map(|v| {
                 let name = v["name"].as_str()?.to_string();
@@ -180,12 +193,12 @@ pub async fn setup_app_task_with_urls(
         .await;
 
     if let Ok(r) = resp_fonts
+        && r.status().is_success()
         && let Ok(json) = r.json::<serde_json::Value>().await
+        && let Some(arr) = json.as_array()
     {
         // Filtering for directories that represent different font families
-        let fonts: Vec<FontAsset> = json
-            .as_array()
-            .unwrap_or(&vec![])
+        let fonts: Vec<FontAsset> = arr
             .iter()
             .filter(|v| v["type"] == "dir")
             .filter_map(|v| {
@@ -270,12 +283,25 @@ pub fn parse_segments_from_schema(schema_text: &str) -> Vec<SegmentAsset> {
                     || lower_title.contains("terraform")
                 {
                     "Cloud"
+                } else if lower_title.contains("package")
+                    || lower_title.contains("npm")
+                    || lower_title.contains("pnpm")
+                    || lower_title.contains("yarn")
+                    || lower_title.contains("cargo")
+                    || lower_title.contains("composer")
+                    || lower_title.contains("poetry")
+                    || lower_title.contains("pip")
+                {
+                    "Package Managers"
                 } else if lower_title.contains("lang")
                     || lower_title.contains("node")
                     || lower_title.contains("python")
                     || lower_title.contains("rust")
                     || lower_title.contains("cli")
-                    || lower_title.contains("go")
+                    || st == "go"
+                    || lower_title.contains("golang")
+                    || lower_title == "go"
+                    || lower_title.starts_with("go ")
                     || lower_title.contains("java")
                     || lower_title.contains("dotnet")
                     || lower_title.contains("php")
@@ -287,14 +313,6 @@ pub fn parse_segments_from_schema(schema_text: &str) -> Vec<SegmentAsset> {
                     || lower_title.contains("clock")
                 {
                     "Time"
-                } else if lower_title.contains("package")
-                    || lower_title.contains("npm")
-                    || lower_title.contains("pnpm")
-                    || lower_title.contains("yarn")
-                    || lower_title.contains("cargo")
-                    || lower_title.contains("composer")
-                {
-                    "Package Managers"
                 } else {
                     "System"
                 };
@@ -577,6 +595,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_setup_app_task_ignores_http_403_json_error_body() {
+        let mut server = Server::new_async().await;
+
+        let _theme_mock = server
+            .mock("GET", "/themes")
+            .with_status(403)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"message": "API rate limit exceeded"}"#)
+            .create_async()
+            .await;
+
+        let _font_mock = server
+            .mock("GET", "/fonts")
+            .with_status(403)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"message": "API rate limit exceeded"}"#)
+            .create_async()
+            .await;
+
+        let themes_url = format!("{}/themes", server.url());
+        let fonts_url = format!("{}/fonts", server.url());
+
+        let (tx, mut rx) = mpsc::channel(10);
+        setup_app_task_with_urls(tx, PathBuf::from("dummy"), &themes_url, &fonts_url, None).await;
+
+        assert!(rx.recv().await.is_none());
+    }
+
+    #[tokio::test]
     async fn test_setup_app_task_handles_invalid_json() {
         let mut server = Server::new_async().await;
 
@@ -672,5 +719,41 @@ mod security_tests {
         assert_eq!(segments[0].category, "Version Control");
         assert_eq!(segments[1].segment_type, "node");
         assert_eq!(segments[1].category, "Development");
+    }
+
+    #[tokio::test]
+    async fn test_download_theme_file_rejects_empty_and_dot() {
+        let themes_dir = PathBuf::from(".");
+        for bad in ["", ".", "bad\0name"] {
+            let res = download_theme_file(bad, "https://example.com/a.omp.json", &themes_dir).await;
+            assert!(res.is_err());
+            assert!(res.unwrap_err().contains("path traversal"));
+        }
+    }
+
+    #[test]
+    fn test_parse_segments_from_schema_cargo_vs_go() {
+        let schema_json = r#"{
+            "definitions": {
+                "segment": {
+                    "allOf": [
+                        {
+                            "if": { "properties": { "type": { "const": "cargo" } } },
+                            "then": { "title": "Cargo Segment", "description": "Cargo version" }
+                        },
+                        {
+                            "if": { "properties": { "type": { "const": "go" } } },
+                            "then": { "title": "Go Segment", "description": "Go version" }
+                        }
+                    ]
+                }
+            }
+        }"#;
+
+        let segments = parse_segments_from_schema(schema_json);
+        let cargo = segments.iter().find(|s| s.segment_type == "cargo").unwrap();
+        let go = segments.iter().find(|s| s.segment_type == "go").unwrap();
+        assert_eq!(cargo.category, "Package Managers");
+        assert_eq!(go.category, "Development");
     }
 }
